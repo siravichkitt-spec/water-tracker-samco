@@ -1,13 +1,40 @@
 # SAMCO Water Level Tracker — Operations Handoff
 
-**Version:** v7 (RID MSL ingestion and per-site health)
+**Version:** v8 (UI NO DATA repair; publication approved)
 
-**Verified:** 2026-11-07 source adapters, local/native tests and focused offline browser behavior. Production/database health is a separate verification scope.
+**Verified:** 2026-11-08 local UI regressions and fixture browser checks. Production release verification is recorded separately as described below; local checks alone do not prove publication.
 
 **Entity:** SAMCO LOGISTICS — (ก) แพนสั่งได้เอง
 
 **Production:** https://samco-water-tracker.vercel.app
 **GitHub:** https://github.com/siravichkitt-spec/water-tracker-samco
+
+## UI publication scope approved 2026-11-08
+
+- Owner subsequently approved committing/pushing only this UI repair and publishing it to the existing Vercel project, followed by production NO DATA/ERROR browser checks. No database mutation, backfill, poll invocation or Edge Function deployment is authorized by this release scope.
+- Release marker: `water-tracker-v4.6-20261108`; connected Vercel project `samco-water-tracker` (`prj_NBRdKEn3HLyMzla3nIdgrSOXVkyK`), original alias above. Use the Git commit/deployment state and alias to verify the release, not the marker alone.
+- Production checks must use browser response fixtures for empty records and failed requests; never delete stored readings or break the actual source to manufacture a test case. Distinguish the fixture scenarios from normal public-data reads.
+- Latest post-publish evidence/handoff is maintained locally in `../output/release_ui_no_data_water_tracker_v01_20261108/HANDOFF_release_ui_no_data_water_tracker_v01_20261108.md`. Read that file for actual commit, deployment ID, test results and any remaining blockers. Its absence means post-publish evidence has not yet been recorded; do not infer success.
+
+## Historical local UI verification 2026-11-08 — before publication
+
+- Initial approval covered only the empty-record UI fix, regression tests and local verification. The publication authorization above supersedes that initial restriction for Git/Vercel only. Database/Edge Function/schema/station/datum changes, poll invocation and backfill remain outside scope.
+- Baseline HEAD and fetched origin/master: `f1560d099e79ff9cc0f462b4edf9a61368f00294`, ahead/behind 0/0. The existing untracked `HANDOFF_ingestion_v01_20261107.md` is user-owned and unchanged. Preserve it.
+- A successful empty latest-reading SELECT now renders neutral `NO DATA` in the header and KPI, rerenders the drawing/source receipt state, invalidates cached history and rereads both charts/table, including a refresh with `refreshCharts: false`. Independently returned real history remains valid; no records are fabricated or zero-filled.
+- API/network/history request failures still show `ERROR`. A separate UI error flag keeps the one-minute freshness callback from incorrectly replacing an error with NO DATA or LIVE; the next successful read clears that flag.
+- Ingestion health remains separate: named PARTIAL reasons still render when a site has no reading; absent health says unavailable. Buengkan TKS.121 MSL remains isolated from its local drawing datum, without overlay/freeboard/conversion.
+- New `reading-state.test.js`: 12 regressions covering empty boot/switch/refresh, recovery, valid zero, unavailable health, actual errors, timer persistence and superseded requests. Complete Node suite: **66/66 passed**. No native Deno rerun for this UI-only change.
+- Actual Chromium UI at `http://127.0.0.1:8765/`: **16 scenario checkpoints passed** using explicitly labeled synthetic fixtures. All SAMCO REST/RPC/Realtime traffic was intercepted; no production calls or writes. Tested all five existing sites, empty Buengkan, recovery/errors and desktop 1440x1000 / phone 375x900 / landscape 844x390. No uncaught page exceptions or unexpected operations. Deliberate HTTP 503 fixture emits expected console errors. Year-tab and section controls also exercised, not a production history-quality audit.
+- Visually reviewed desktop/mobile screenshots. A transient responsive resize was allowed to settle before layout assertions; no app layout change was needed. Fixed a new no-data-message/status-dot CSS class collision before the final passing run.
+- `.impeccable/config.json` records two value exceptions scoped only to `index.html`: existing status-dot lighting is intentional status signaling; the PDF dialog image receives its bundled src before opening. No design findings remain unresolved. No renderer redesign was made.
+- Evidence: `output/playwright/ui_no_data_browser_v01_20261108.js`, `ui_no_data_browser_result_v01_20261108.log`, `ui_no_data_node_result_v01_20261108.log` and `ui_no_data_{desktop,375,844}_v01_20261108.png` (ignored local artifacts). Dated review outside the repo: `../output/ui_no_data_water_tracker_v01_20261108/review_ui_no_data_water_tracker_v01_20261108.md`.
+- At this pre-publication check production still used v4.5. Publication was subsequently approved as recorded above; use the dated release evidence for the actual deployed state.
+
+Current local test command:
+
+```text
+node --test typical-sections.test.js section-animation.test.js ingestion-health.test.js edge-functions.node.test.js reading-state.test.js
+```
 
 ## Ingestion repair verified 2026-11-07
 

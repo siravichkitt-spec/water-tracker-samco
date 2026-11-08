@@ -1,0 +1,26 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "dark-glow",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-11-08T02:13:42.210Z",
+        "reason": "Codex review: existing small status-dot lighting is intentional status signaling; approved task preserves the established UI and changes only empty-reading semantics."
+      },
+      {
+        "rule": "broken-image",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-11-08T02:13:42.292Z",
+        "reason": "Codex review: drawing-image is in a closed dialog; the existing drawing click handler assigns its bundled src before showModal. It is not a shipped visible broken image."
+      }
+    ]
+  }
+}
