@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="samco-release" content="water-tracker-v4.6-20261108">
+<meta name="samco-release" content="water-tracker-v4.7-20261127">
 <title>Water Level Tracker — SAMCO</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%233ec6ff'/%3E%3Cpath d='M32 12C24 24 18 31 18 40a14 14 0 0 0 28 0c0-9-6-16-14-28Z' fill='%230b1220'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -289,7 +289,7 @@ table td:first-child, table th:first-child { text-align: left; font-family: 'IBM
 <div class="footer-note">
   <strong>Source:</strong> ThaiWater / สสน. + RID Big Data / กรมชลประทาน → Supabase project <code>samco-logistics</code> → public read-only dashboard · หน่วยต้นทางเป็น <strong>ม.รทก.</strong><br>
   <strong>Data semantics:</strong> แสดงค่าที่ station ไม่ใช่ sensor ที่หน้างาน · สเกลแบบคำนวณด้วย <code>design = msl + offset</code> เฉพาะ site ที่ datum ใช้ร่วมกันได้<br>
-  <strong>Release:</strong> <code>water-tracker-v4.6-20261108</code> · Dark engineering vector + water line tooltip · Supabase Realtime + RID live fallback/backfill
+  <strong>Release:</strong> <code>water-tracker-v4.7-20261127</code> · Dark engineering vector + water line tooltip · Supabase Realtime + RID live fallback/backfill
 </div>
 
 </div>
@@ -496,28 +496,33 @@ async function fetchRangeFromDB(siteId, startISO, endISO) {
   const spanDays = spanMs / 86400000;
   if (!Number.isFinite(spanMs) || spanMs <= 0) throw new Error('Invalid historical range');
 
-  const queryRawRange = async (rangeStart, rangeEnd) => {
-    const result = await sb
+  // PostgREST caps both table reads and set-returning RPCs at 1,000 rows.
+  const readPages = async makeQuery => {
+    const rows = [];
+    const pageSize = 1000;
+    for (;;) {
+      const { data, error } = await makeQuery().range(rows.length, rows.length + pageSize - 1);
+      if (error) throw error;
+      rows.push(...data);
+      if (data.length < pageSize) return rows;
+    }
+  };
+  const queryRawRange = (rangeStart, rangeEnd) => readPages(() =>
+    sb
       .from('water_tracker_readings')
       .select('measured_at, wl_msl, wl_design')
       .eq('site_id', siteId)
       .gte('measured_at', rangeStart)
       .lte('measured_at', rangeEnd)
-      .order('measured_at', { ascending: true })
-      .limit(10000);
-    if (result.error) throw result.error;
-    return result.data || [];
-  };
+      .order('measured_at', { ascending: true }));
 
   const queryRange = async (rangeStart, rangeEnd) => {
     // For long ranges, bucket server-side to stay below the PostgREST row limit.
     if (spanDays > 45) {
-      const result = await sb.rpc('water_tracker_bucket', {
+      return readPages(() => sb.rpc('water_tracker_bucket', {
         p_site: siteId, p_start: rangeStart, p_end: rangeEnd,
         p_bucket_mins: spanDays > 180 ? 720 : 60
-      });
-      if (result.error) throw result.error;
-      return result.data || [];
+      }).order('measured_at', { ascending: true }));
     }
     return queryRawRange(rangeStart, rangeEnd);
   };
@@ -566,7 +571,7 @@ async function fetchRangeFromDB(siteId, startISO, endISO) {
         .limit(1)
         .maybeSingle(),
       sb.from('water_tracker_readings')
-        .select('measured_at')
+        .select('measured_at, wl_msl')
         .eq('site_id', siteId)
         .gte('measured_at', effectiveStart)
         .lte('measured_at', effectiveEnd)
@@ -583,13 +588,17 @@ async function fetchRangeFromDB(siteId, startISO, endISO) {
       : null;
     if (Number.isFinite(exactSpanDays) && exactSpanDays <= 30) {
       data = await queryRawRange(exactDataStart, exactDataEnd);
+    } else if (lastResult.data) {
+      // End the trace at the measured time and level, including an unfinished bucket.
+      if (Date.parse(data[data.length - 1].measured_at) === Date.parse(exactDataEnd)) data.pop();
+      data.push(lastResult.data);
     }
   }
 
   // Keep timestamps as ISO strings so the browser never guesses the timezone.
   const raw = data.map(r => ({
     datetime: r.measured_at,
-    value: Number(r.wl_msl),
+    value: r.wl_msl == null ? null : Number(r.wl_msl),
   }));
   const dataStart = exactDataStart || raw[0]?.datetime || null;
   const dataEnd = exactDataEnd || raw[raw.length - 1]?.datetime || null;
@@ -1041,9 +1050,9 @@ async function renderHistoricalChart(days) {
   let data = rangeCache[cacheKey];
   if (!data) {
     data = await fetchRangeFromDB(siteId, start.toISOString(), now.toISOString());
-    rangeCache[cacheKey] = data;
   }
   if (sequence !== historicalRenderSequence || currentSite.id !== siteId || days !== currentDays) return;
+  rangeCache[cacheKey] = data;
   const effectiveStart = new Date(data.effective_start || start);
   const effectiveEnd = new Date(data.effective_end || now);
   let visibleStart = new Date(data.data_start || effectiveStart);
@@ -1067,6 +1076,9 @@ async function renderHistoricalChart(days) {
     rangeNote.classList.add('visible');
   } else if (data.coverage_is_partial) {
     rangeNote.textContent = `ช่วง ${rangeLabel}มีข้อมูลจริงเฉพาะ ${formatThaiDateTime(data.data_start)} ถึง ${formatThaiDateTime(data.data_end)} · กราฟปรับแกนตามข้อมูลจริง · ไม่มีการเติมค่าหรือสร้างข้อมูลจำลอง`;
+    rangeNote.classList.add('visible');
+  } else if (data.data_end) {
+    rangeNote.textContent = `วัดล่าสุดในช่วงที่เลือก ${formatThaiDateTime(data.data_end)} น.`;
     rangeNote.classList.add('visible');
   } else {
     rangeNote.textContent = '';

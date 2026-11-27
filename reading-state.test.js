@@ -17,6 +17,35 @@ const partial = { run_type: 'poll', status: 'partial', active_sites: 2, processe
 const reading = siteId => ({ siteId, stationId: 1, wlMsl: 12.3, wlDesign: null,
   measuredAt: new Date().toISOString(), fetchedAt: new Date().toISOString(), cadenceMinutes: 15 });
 
+test('90-day chart reads beyond the first RPC page and ends at the exact last measurement', async () => {
+  const start = Date.UTC(2026, 0, 1);
+  const stamp = ms => new Date(start + ms).toISOString();
+  const buckets = Array.from({ length: 2160 }, (_, i) => ({ measured_at: stamp(i * 3600000), wl_msl: 1 }));
+  const latest = { measured_at: stamp(2159.5 * 3600000), wl_msl: 2 };
+  const offsets = [];
+  const sb = {
+    rpc() {
+      return { order() { return this; }, range(from, to) {
+        offsets.push(from);
+        return { data: buckets.slice(from, to + 1) };
+      } };
+    },
+    from() {
+      return {
+        select() { return this; }, eq() { return this; }, gte() { return this; }, lte() { return this; },
+        order(_, { ascending }) { this.row = ascending ? buckets[0] : latest; return this; },
+        limit() { return this; }, maybeSingle() { return { data: this.row }; }
+      };
+    }
+  };
+  const fetchRange = vm.runInNewContext('(' + functionSource('fetchRangeFromDB') + ')', { sb });
+  const result = await fetchRange('test', stamp(0), stamp(2160 * 3600000));
+  assert.deepEqual(offsets, [0, 1000, 2000]);
+  assert.ok(result.graph_data.some(p => p.datetime === buckets[1500].measured_at));
+  assert.equal(result.graph_data.at(-1).datetime, latest.measured_at);
+  assert.equal(result.graph_data.at(-1).value, latest.wl_msl);
+});
+
 function harness() {
   const elements = new Map();
   const element = id => {
